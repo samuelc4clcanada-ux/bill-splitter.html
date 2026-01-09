@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>用餐分帳計算器（加拿大 13% 稅 / 稅前小費 / 稅前折扣回饋）</title>
+  <style>
+    :root { --pad: 14px; --r: 14px; }
+    body { font-family: system-ui,-apple-system,Segoe UI,Roboto,"Noto Sans TC",sans-serif; margin:0; background:#f6f7fb; color:#111; }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 18px; }
+    .card { background:#fff; border-radius: var(--r); box-shadow: 0 10px 30px rgba(0,0,0,.06); padding: 16px; }
+    h1 { font-size: 18px; margin: 0 0 10px; }
+    .sub { font-size: 13px; color:#444; margin: 0 0 14px; line-height: 1.35; }
+    .grid { display:grid; gap: 10px; grid-template-columns: 1fr; }
+    @media (min-width: 720px){ .grid.two { grid-template-columns: 1fr 1fr; } }
+    label { font-size: 12px; color:#333; display:block; margin: 0 0 6px; }
+    input, button { font: inherit; }
+    input[type="text"], input[type="number"]{
+      width:100%; box-sizing:border-box; padding: 10px 12px;
+      border-radius: 12px; border:1px solid #d8dbe6; background:#fff;
+      outline:none;
+    }
+    input[type="number"]{ text-align:right; }
+    input:focus { border-color:#7a8cff; box-shadow: 0 0 0 3px rgba(122,140,255,.18); }
+    .row { display:grid; gap:10px; grid-template-columns: 1.2fr 1fr 44px; align-items:end; }
+    .row .xbtn{
+      height: 40px; border-radius: 12px; border:1px solid #ffd2d2; background:#fff5f5; cursor:pointer;
+    }
+    .btns { display:flex; gap:10px; flex-wrap:wrap; margin-top: 12px; }
+    button.primary{
+      border:none; background:#111; color:#fff; padding: 10px 14px; border-radius: 12px; cursor:pointer;
+    }
+    button.ghost{
+      border:1px solid #d8dbe6; background:#fff; padding: 10px 14px; border-radius: 12px; cursor:pointer;
+    }
+    .muted { color:#666; font-size:12px; }
+    .table { width:100%; border-collapse: collapse; margin-top: 10px; }
+    .table th, .table td { padding: 10px 8px; border-bottom: 1px solid #eef0f7; font-size: 13px; }
+    .table th { text-align:left; color:#333; font-weight: 700; }
+    .table td.num { text-align:right; font-variant-numeric: tabular-nums; }
+    .pill { display:inline-block; padding: 3px 8px; border-radius: 999px; background:#f1f3ff; color:#2a3bff; font-size: 12px; }
+    .totalBox{ display:flex; justify-content: space-between; align-items:center; gap:10px;
+      background:#f6f7fb; border:1px solid #eef0f7; border-radius: 14px; padding: 12px 14px; margin-top: 12px;
+    }
+    .totalBox strong{ font-size: 16px; }
+    .warn { color:#b45309; }
+    .footer { margin-top: 10px; font-size:12px; color:#666; line-height: 1.4; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>用餐分帳計算器 <span class="pill">稅前小費 / 稅前折扣比例分攤</span></h1>
+      <p class="sub">
+        規則：每人輸入「稅前餐費」。折扣回饋按每人餐費比例分攤（= 每人稅前餐費 × 折扣%），
+        稅為 13%，小費以「折扣後稅前」計算。所有金額四捨五入到分（0.01）。
+      </p>
+
+      <div class="grid two">
+        <div>
+          <label>稅率（%）</label>
+          <input id="taxRate" type="number" inputmode="decimal" step="0.01" min="0" value="13">
+          <div class="muted">加拿大安省常見 HST 13%。你也可改。</div>
+        </div>
+        <div>
+          <label>小費（%）— 以「折扣後稅前」計算</label>
+          <input id="tipRate" type="number" inputmode="decimal" step="0.01" min="0" value="15">
+        </div>
+        <div>
+          <label>稅前折扣回饋（%）</label>
+          <input id="discountRate" type="number" inputmode="decimal" step="0.01" min="0" value="0">
+          <div class="muted">例如會員回饋 5% 就填 5。</div>
+        </div>
+        <div>
+          <label>入帳/結帳微調（可選）</label>
+          <input id="adjustment" type="number" inputmode="decimal" step="0.01" value="0">
+          <div class="muted">例如帳單有 $1.00 服務費或減免，可填正/負數。</div>
+        </div>
+      </div>
+
+      <hr style="border:none;border-top:1px solid #eef0f7;margin:16px 0;">
+
+      <div id="people"></div>
+
+      <div class="btns">
+        <button class="primary" id="addPerson">＋ 新增一位</button>
+        <button class="ghost" id="reset">重設</button>
+      </div>
+
+      <div id="alerts" class="footer"></div>
+
+      <div class="totalBox">
+        <div>
+          <div class="muted">全單總額</div>
+          <strong id="grandTotal">$0.00</strong>
+        </div>
+        <div style="text-align:right">
+          <div class="muted">稅前合計 / 折扣 / 稅 / 小費</div>
+          <div id="summaryLine" style="font-variant-numeric: tabular-nums;">—</div>
+        </div>
+      </div>
+
+      <table class="table" aria-label="每人明細">
+        <thead>
+          <tr>
+            <th>姓名</th>
+            <th class="num">稅前餐費</th>
+            <th class="num">折扣</th>
+            <th class="num">折扣後稅前</th>
+            <th class="num">稅</th>
+            <th class="num">小費</th>
+            <th class="num">應付</th>
+          </tr>
+        </thead>
+        <tbody id="breakdown"></tbody>
+      </table>
+
+      <div class="footer">
+        小提醒：有些餐廳刷卡機會用「稅後」算小費；你目前指定的是「稅前」(更常見也更划算)。
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ---------- utilities ----------
+    const $ = (id) => document.getElementById(id);
+
+    function toNumber(v){
+      const n = Number(v);
+      return Number.isFinite(n) ? n : 0;
+    }
+
+    function round2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
+
+    function money(n){
+      const v = round2(n);
+      // Using en-CA for dollars formatting; keeps $ and 2 decimals nicely.
+      return v.toLocaleString('en-CA', { style:'currency', currency:'CAD' });
+    }
+
+    function pctToRate(p){ return toNumber(p) / 100; }
+
+    // ---------- state ----------
+    let people = [
+      { name: "Sam", base: 0 },
+      { name: "Amy", base: 0 },
+    ];
+
+    // ---------- render ----------
+    function renderPeopleInputs(){
+      const root = $("people");
+      root.innerHTML = "";
+
+      const header = document.createElement("div");
+      header.className = "muted";
+      header.style.marginBottom = "8px";
+      header.textContent = "每人輸入「稅前餐費」：";
+      root.appendChild(header);
+
+      people.forEach((p, idx) => {
+        const row = document.createElement("div");
+        row.className = "row";
+        row.style.marginBottom = "10px";
+
+        const nameWrap = document.createElement("div");
+        const baseWrap = document.createElement("div");
+
+        const nameLabel = document.createElement("label");
+        nameLabel.textContent = "姓名";
+        const nameInput = document.createElement("input");
+        nameInput.type = "text";
+        nameInput.value = p.name;
+        nameInput.placeholder = "例如：Sam";
+        nameInput.addEventListener("input", (e) => {
+          people[idx].name = e.target.value || `Person ${idx+1}`;
+          computeAndRender();
+        });
+
+        nameWrap.appendChild(nameLabel);
+        nameWrap.appendChild(nameInput);
+
+        const baseLabel = document.createElement("label");
+        baseLabel.textContent = "稅前餐費（CAD）";
+        const baseInput = document.createElement("input");
+        baseInput.type = "number";
+        baseInput.inputMode = "decimal";
+        baseInput.step = "0.01";
+        baseInput.min = "0";
+        baseInput.value = p.base;
+        baseInput.placeholder = "0.00";
+        baseInput.addEventListener("input", (e) => {
+          people[idx].base = toNumber(e.target.value);
+          computeAndRender();
+        });
+
+        baseWrap.appendChild(baseLabel);
+        baseWrap.appendChild(baseInput);
+
+        const delBtn = document.createElement("button");
+        delBtn.className = "xbtn";
+        delBtn.title = "移除";
+        delBtn.textContent = "✕";
+        delBtn.disabled = people.length <= 1;
+        delBtn.addEventListener("click", () => {
+          people.splice(idx, 1);
+          renderPeopleInputs();
+          computeAndRender();
+        });
+
+        row.appendChild(nameWrap);
+        row.appendChild(baseWrap);
+        row.appendChild(delBtn);
+
+        root.appendChild(row);
+      });
+    }
+
+    // ---------- compute ----------
+    function computeAndRender(){
+      const taxRate = pctToRate($("taxRate").value);
+      const tipRate = pctToRate($("tipRate").value);
+      const discountRate = pctToRate($("discountRate").value);
+      const adjustment = toNumber($("adjustment").value);
+
+      const alerts = [];
+      if (taxRate < 0 || tipRate < 0 || discountRate < 0) alerts.push("⚠️ 百分比不應為負數。");
+      if (discountRate > 1) alerts.push("⚠️ 折扣% 看起來超過 100%。");
+      if (tipRate > 1) alerts.push("⚠️ 小費% 看起來超過 100%。");
+
+      const baseSum = people.reduce((s,p)=> s + Math.max(0, toNumber(p.base)), 0);
+
+      // Proportional discount per person == base_i * discountRate
+      // (Which is exactly "按餐費比例折" with a single discount percent.)
+      const rows = people.map((p) => {
+        const base = Math.max(0, toNumber(p.base));
+        const discount = round2(base * discountRate);
+        const baseAfterDiscount = round2(base - discount);
+
+        const tax = round2(baseAfterDiscount * taxRate);
+        const tip = round2(baseAfterDiscount * tipRate); // tip based on pre-tax after discount
+        const total = round2(baseAfterDiscount + tax + tip);
+
+        return { name: p.name || "—", base, discount, baseAfterDiscount, tax, tip, total };
+      });
+
+      // If adjustment exists, distribute proportionally to each person's baseAfterDiscount (or base if all zeros)
+      let adjDistributed = rows.map(_ => 0);
+      const distBase = rows.reduce((s,r)=> s + r.baseAfterDiscount, 0) || rows.reduce((s,r)=> s + r.base, 0) || 0;
+
+      if (round2(adjustment) !== 0){
+        if (distBase === 0){
+          // if all zeros, split equally
+          const per = round2(adjustment / rows.length);
+          adjDistributed = rows.map(_ => per);
+          // fix rounding remainder on first person
+          const fix = round2(adjustment - per * rows.length);
+          if (rows.length) adjDistributed[0] = round2(adjDistributed[0] + fix);
+        } else {
+          // proportional
+          let allocated = 0;
+          for (let i=0;i<rows.length;i++){
+            const w = (rows[i].baseAfterDiscount || rows[i].base) / distBase;
+            const part = round2(adjustment * w);
+            adjDistributed[i] = part;
+            allocated = round2(allocated + part);
+          }
+          // fix rounding remainder on the person with max weight
+          const remainder = round2(adjustment - allocated);
+          if (remainder !== 0){
+            let maxi = 0;
+            let maxw = -1;
+            for (let i=0;i<rows.length;i++){
+              const w = (rows[i].baseAfterDiscount || rows[i].base);
+              if (w > maxw){ maxw = w; maxi = i; }
+            }
+            adjDistributed[maxi] = round2(adjDistributed[maxi] + remainder);
+          }
+        }
+      }
+
+      // Update totals with adjustment
+      rows.forEach((r, i) => r.total = round2(r.total + adjDistributed[i]));
+
+      const discountSum = round2(rows.reduce((s,r)=> s + r.discount, 0));
+      const baseAfterSum = round2(rows.reduce((s,r)=> s + r.baseAfterDiscount, 0));
+      const taxSum = round2(rows.reduce((s,r)=> s + r.tax, 0));
+      const tipSum = round2(rows.reduce((s,r)=> s + r.tip, 0));
+      const adjSum = round2(adjDistributed.reduce((s,a)=> s + a, 0));
+      const grandTotal = round2(rows.reduce((s,r)=> s + r.total, 0));
+
+      // Render breakdown table
+      const tbody = $("breakdown");
+      tbody.innerHTML = "";
+      rows.forEach((r, i) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${escapeHtml(r.name)}</td>
+          <td class="num">${money(r.base)}</td>
+          <td class="num">-${money(r.discount)}</td>
+          <td class="num">${money(r.baseAfterDiscount)}</td>
+          <td class="num">${money(r.tax)}</td>
+          <td class="num">${money(r.tip)}</td>
+          <td class="num"><strong>${money(r.total)}</strong></td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      $("grandTotal").textContent = money(grandTotal);
+
+      const parts = [
+        `稅前 ${money(baseSum)}`,
+        `折扣 -${money(discountSum)}`,
+        `折後稅前 ${money(baseAfterSum)}`,
+        `稅 ${money(taxSum)}`,
+        `小費 ${money(tipSum)}`
+      ];
+      if (adjSum !== 0) parts.push(`微調 ${money(adjSum)}`);
+      $("summaryLine").textContent = parts.join(" / ");
+
+      $("alerts").innerHTML = alerts.length
+        ? `<div class="warn">${alerts.join("<br>")}</div>`
+        : `<div class="muted">提示：想更快？把此頁加入手機主畫面（iOS「加入主畫面」、Android「加到主畫面」）。</div>`;
+    }
+
+    function escapeHtml(str){
+      return String(str).replace(/[&<>"']/g, (m) => ({
+        "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+      }[m]));
+    }
+
+    // ---------- events ----------
+    ["taxRate","tipRate","discountRate","adjustment"].forEach(id => {
+      $(id).addEventListener("input", computeAndRender);
+    });
+
+    $("addPerson").addEventListener("click", () => {
+      const n = people.length + 1;
+      people.push({ name: `Person ${n}`, base: 0 });
+      renderPeopleInputs();
+      computeAndRender();
+    });
+
+    $("reset").addEventListener("click", () => {
+      people = [{ name: "Sam", base: 0 }, { name: "Amy", base: 0 }];
+      $("taxRate").value = 13;
+      $("tipRate").value = 15;
+      $("discountRate").value = 0;
+      $("adjustment").value = 0;
+      renderPeopleInputs();
+      computeAndRender();
+    });
+
+    // init
+    renderPeopleInputs();
+    computeAndRender();
+  </script>
+</body>
+</html>
